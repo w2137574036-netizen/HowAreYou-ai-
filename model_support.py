@@ -28,36 +28,36 @@ MODEL_PROXY_URL = config_value("MODEL_PROXY_URL")
 MODEL_TIMEOUT_SECONDS = float(config_value("MODEL_TIMEOUT_SECONDS", 45))
 LOCAL_PROXY_PORT = int(config_value("LOCAL_PROXY_PORT", 7897))
 
-def get_zhipu_client():
+def get_zhipu_client(timeout=None):
     if not ZHIPU_API_KEY:
         return None
     return OpenAI(
         api_key=ZHIPU_API_KEY,
         base_url="https://open.bigmodel.cn/api/paas/v4/",
-        timeout=MODEL_TIMEOUT_SECONDS,
+        timeout=timeout or MODEL_TIMEOUT_SECONDS,
         max_retries=0,
         http_client=get_http_client(),
     )
 
 
-def get_deepseek_client():
+def get_deepseek_client(timeout=None):
     if not DEEPSEEK_API_KEY:
         return None
     return OpenAI(
         api_key=DEEPSEEK_API_KEY,
         base_url="https://api.deepseek.com",
-        timeout=MODEL_TIMEOUT_SECONDS,
+        timeout=timeout or MODEL_TIMEOUT_SECONDS,
         max_retries=0,
         http_client=get_http_client(),
     )
 
 
-def get_anthropic_client():
+def get_anthropic_client(timeout=None):
     if not ANTHROPIC_API_KEY:
         return None
     return Anthropic(
         api_key=ANTHROPIC_API_KEY,
-        timeout=MODEL_TIMEOUT_SECONDS,
+        timeout=timeout or MODEL_TIMEOUT_SECONDS,
         max_retries=0,
         http_client=get_http_client(),
     )
@@ -97,7 +97,20 @@ def configured_provider():
     return None
 
 
-def select_action(provider, answers, candidates):
+@st.cache_data(ttl=300, show_spinner=False)
+def provider_ready(provider):
+    # A credential alone does not prove service availability. This small probe
+    # sends no user content and verifies the same endpoint and response contract.
+    _, source = select_action(provider, {}, ["Pause for a moment.", "Write one line."], timeout=5)
+    return source == provider
+
+
+def available_provider():
+    provider = configured_provider()
+    return provider if provider and provider_ready(provider) else None
+
+
+def select_action(provider, answers, candidates, timeout=None):
     """Only the choice of a reviewed action may cross back into the reflection."""
     system = (
         "Select the action that best matches this person's choices and note. "
@@ -107,15 +120,15 @@ def select_action(provider, answers, candidates):
     messages = [{"role": "user", "content": prompt}]
     try:
         if provider == "Claude":
-            with get_anthropic_client() as client:
+            with get_anthropic_client(timeout=timeout) as client:
                 reply = client.messages.create(model=ANTHROPIC_MODEL, system=system,
                                                messages=messages, max_tokens=8)
                 choice = reply.content[0].text
         else:
             if provider == "DeepSeek":
-                client, model = get_deepseek_client(), DEEPSEEK_MODEL
+                client, model = get_deepseek_client(timeout=timeout), DEEPSEEK_MODEL
             elif provider == "Zhipu":
-                client, model = get_zhipu_client(), MODEL_NAME
+                client, model = get_zhipu_client(timeout=timeout), MODEL_NAME
             else:
                 return "default", "local"
             with client:

@@ -13,10 +13,11 @@ OPTIONS = {
         "messy": "乱", "blocked": "堵", "tired": "累", "empty": "空",
         "afraid": "怕", "irritated": "烦", "hurt": "委屈", "unclear": "说不清",
         "overwhelmed": "应付不过来",
+        "my own words": "用自己的话",
     },
     "source": {
         "body": "身体", "relationship": "关系", "task": "任务", "future": "未来",
-        "past": "过去", "judgment": "评价", "loneliness": "孤独", "other": "其他",
+        "past": "过去", "judgment": "评价", "loneliness": "孤独", "other": "其他", "not sure": "不确定",
     },
     "need": {
         "quiet down": "安静下来", "be understood": "被理解", "one small step": "拆小一步",
@@ -25,10 +26,12 @@ OPTIONS = {
     "state": {
         "rumination": "反复内耗", "easily drained": "容易耗尽", "hard to start": "启动困难",
         "relationship sensitivity": "关系敏感", "sleep drag": "睡眠拖累", "scattered goals": "目标太散",
+        "not sure": "还不确定",
     },
     "scene": {
         "alone": "独处时", "being judged": "被评价时", "before starting": "开始之前",
         "after finishing": "结束之后", "in groups": "人群里", "at night": "夜里",
+        "not sure": "不确定",
     },
     "signal": {
         "chest tightens": "心口发紧", "scrolling away": "刷手机逃开", "thoughts get loud": "脑子变吵",
@@ -76,6 +79,7 @@ FEELINGS = {
 }
 
 STATE_FEELINGS = {
+    "not sure": ("a feeling you are still getting to know", "一份还在慢慢辨认的感受"),
     "rumination": ("unease that lingers as a thought repeats", "一件事在脑中打转时挥不去的不安"),
     "easily drained": FEELINGS["tired"],
     "hard to start": ("hesitation or frustration", "迟疑或挫败"),
@@ -184,10 +188,12 @@ APPROACHES = {
 
 
 STATE_APPROACH = {
+    "not sure": "other",
     "rumination": "rumination", "easily drained": "body", "hard to start": "task",
     "relationship sensitivity": "relationship", "sleep drag": "sleep", "scattered goals": "goals",
 }
 SCENE_CLUES = {
+    "not sure": ("You do not have to identify a cause yet. A single recent moment is enough to start noticing a pattern.", "现在不必确定原因。先留意最近一个具体瞬间就够了。"),
     "alone": ("When you're alone, it may be easier to notice a shift that was already there.", "独处时，也许更容易留意到原本就已出现的变化。"),
     "being judged": ("Being evaluated can make a shift in your feelings easier to notice.", "被评价时，感受上的变化可能更容易引起你的注意。"),
     "before starting": ("A transition into an activity can bring the feeling into focus.", "从准备转入行动的那一刻，感受可能变得格外清楚。"),
@@ -196,6 +202,7 @@ SCENE_CLUES = {
     "at night": ("At night, a quieter setting or a change of pace may make the feeling more noticeable.", "到了夜里，环境安静下来或节奏改变，也许会让这份感受更明显。"),
 }
 SCENE_ADAPTATIONS = {
+    "not sure": ("Use the most recent moment you can remember; the cause can stay uncertain.", "从最近记得的一个瞬间开始，原因暂时不确定也没关系。"),
     "alone": ("For a moment on your own, a private note or a few words spoken softly to yourself will do.", "独处时，可以用一张只给自己看的纸条，也可以轻声说给自己听。"),
     "being judged": ("Use a single comment you actually heard as your reference, if there was one.", "如果当时听到了具体的反馈，可以只取其中一句当作参照。"),
     "before starting": ("If you use this before an activity, give the exercise a one-minute limit so the activity still has a clear beginning.", "如果在开始做事前使用这个办法，给练习留一分钟就好，让正事有个明确的起点。"),
@@ -248,15 +255,19 @@ def _detail_context(note):
     if NEGATED_OR_REPORTED.search(note):
         return "other"
     found = [key for key, pattern in DETAIL_CUES.items() if re.search(pattern, note, re.I)]
+    if not found and re.search(r"\b(?:homework|presentation|essay|report).{0,45}\bdue\b|(?:数学作业|展示|报告).{0,12}(?:截止|要交)", note, re.I):
+        return "task"
     return found[0] if len(found) == 1 else "other"
 
 
 def _approach_key(mode, answers):
     if mode == "deep":
+        if answers["state"] == "not sure":
+            return _detail_context(answers.get("detail", ""))
         if answers["state"] == "relationship sensitivity":
             return {"being judged": "judgment", "in groups": "group"}.get(answers["scene"], "relationship")
         return STATE_APPROACH[answers["state"]]
-    if answers["source"] == "other":
+    if answers["source"] in ("other", "not sure"):
         return _detail_context(answers.get("detail", ""))
     return answers["source"]
 
@@ -287,31 +298,119 @@ def _setting(mode, a, lang):
     return label(field, a[field], lang)
 
 
+def feeling_name(a, lang):
+    if a.get("feeling") == "my own words":
+        return a.get("feeling_word", "").strip()
+    if a.get("feeling"):
+        return label("feeling", a["feeling"], lang)
+    return label("state", a.get("state", "not sure"), lang)
+
+
+def _specific_actions(key, note):
+    """Use only explicit task objects/events, without assigning motives or a diagnosis."""
+    if NEGATED_OR_REPORTED.search(note) or re.search(
+        r"\b(?:don't have|do not have|already finished|already completed|not worried about)\b|"
+        r"不(?:是|用|要).*?(?:作业|考试|报告)|已经(?:完成|交了)|没有(?:作业|考试)", note, re.I
+    ):
+        return None
+    if key in ("task", "goals"):
+        math = re.search(r"\bmath(?:s)? (?:homework|assignment|problem)|数学(?:作业|题)", note, re.I)
+        presentation = re.search(r"\b(?:presentation|slides)\b|演示|展示|汇报|幻灯片", note, re.I)
+        essay = re.search(r"\b(?:essays?|reports?|drafts?)\b|论文|作文|报告|草稿", note, re.I)
+        exam = re.search(r"\b(?:exam|test|revision)\b|考试|复习", note, re.I)
+        if math:
+            first = ("Open the math homework. Read the first unanswered question and write down the given information. Stop there, or try just its first calculation for under five minutes.",
+                     "打开数学作业，读第一道还没做的题，写下已知条件。到这里就可以停，或只试第一步计算，最多五分钟。")
+            second = (("Open the presentation. Write its main message and three short headings on one slide. Leave the formatting for later.",
+                       "打开要做的展示，在一页写出核心意思和三个简短标题。排版留到以后。") if presentation else
+                      ("Mark one exact point in that question where you get stuck. Write a one-sentence question you could ask about it; no need to solve the rest now.",
+                       "标出这道题里具体卡住的位置，把它写成一句可以请教的问题，现在不用做完其余部分。"))
+            if presentation:
+                first = (("For a start with a clear stopping point, use the math homework first; the presentation can wait for this one action. " + first[0]),
+                         "先用数学作业找一个明确的停顿点，展示只暂放这一个动作的时间。" + first[1])
+            return first, second
+        if presentation:
+            return (("Open the presentation. Write one sentence you want the audience to remember and three headings underneath. Stop before designing the slides.",
+                     "打开展示文件，写一句希望听众记住的话，下面列三个标题。先停在这里，不用开始设计幻灯片。"),
+                    ("Say the opening sentence once, quietly or in your head. Change just one word that is hard to say, then stop.",
+                     "轻声或在心里说一遍开场的第一句，只改一个说起来别扭的词，然后停下。"))
+        if essay:
+            return (("Open the draft. Write one rough sentence stating its main point, then add one supporting fact you already know. Leave corrections for later and stop within five minutes.",
+                     "打开草稿，先用一句粗略的话写出主旨，再补一个已经知道的依据。修改留到以后，五分钟内就停。"),
+                    ("Look at the instructions and mark one requirement your draft still needs. Write a short heading for that part; you can leave the paragraph unwritten.",
+                     "看一眼要求，标出草稿还缺的一项，为那一部分写一个小标题。正文可以先不写。"))
+        if exam:
+            return (("Open one topic from your revision materials. Cover the answer and recall one fact or try one question for two minutes. Check only that part, then pause.",
+                     "打开复习材料中的一个小主题，遮住答案，用两分钟回忆一个知识点或试一道题。只核对这一部分，然后停一下。"),
+                    ("Write down one topic you cannot yet explain. Find the page that covers it and mark that page as your next starting point.",
+                     "写下一个还讲不清的知识点，找到资料里对应的一页，把这页标为下次的起点。"))
+    if key == "relationship":
+        if re.search(r"hasn.t (?:replied|responded)|no reply|left.{0,15}on read|没(?:有)?回(?:复|我)|已读不回", note, re.I):
+            return (("Check only what you know: whether a reply has arrived. Write one thing you would need to know before deciding what the silence means. Choose a time to check again, then put the conversation away until then.",
+                     "只确认已知事实：是否收到回复。写下判断沉默含义前还需要知道的一件事，定一个再查看的时间，然后暂时收起对话。"),
+                    ("Write a brief follow-up asking about the practical matter you need answered. Keep it as a draft while you decide whether and when a message is needed.",
+                     "针对实际需要答复的事写一条简短询问，先留作草稿，再决定是否需要发送、何时发送。"))
+        if re.search(r"\b(?:argument|argued|fight)\b|吵架|争执|闹矛盾", note, re.I):
+            return (("Write one sentence you remember from the disagreement. Under it, name one request or boundary you want to communicate. Keep the note private until you feel ready to use it.",
+                     "写下争执中记得的一句话，下面写一个自己希望表达的请求或界限。先留给自己，准备好再决定怎么说。"),
+                    ("Choose one part of the disagreement you can leave unresolved for now. Write when you would be willing to return to it, allowing yourself a pause first.",
+                     "选出争执里一件暂时可以不解决的事，记下愿意何时再谈，先给自己一点暂停的空间。"))
+    return None
+
+
 def _action_pair(mode, a, lang):
     key = _approach_key(mode, a)
     approach = APPROACHES[key]
     need = _need(mode, a)
     first, second = approach.first, approach.second
+    specific = _specific_actions(key, a.get("detail", ""))
+    if specific:
+        first, second = specific
     if need in ("quiet down", "let me get quiet first"):
         first = PAUSES[key]
         if first == second:
             second = approach.first
     elif need == "words for someone":
-        first = ("Choose a person you feel comfortable talking with. Write a private draft with two lines: “What I want you to know is …” and “One thing that would help is …”. Fill in one detail per line.", "选一个让你愿意开口的人，先写一条留给自己的草稿。“我想让你知道……”和“有一件事可能帮到我……”各填一个细节。")
+        first = (f"Try this as a private draft: “I'm feeling {feeling_name(a, 'en')}. Could you listen for a minute before offering advice?” Change any word that does not fit. You can leave it unsent.",
+                 f"先写一条留给自己的草稿：“我现在有点{feeling_name(a, 'zh')}，你能先听我说一分钟，稍后再给建议吗？”改掉不贴切的词，写好不用马上发送。")
     elif need == "be understood":
-        first = ("Write one sentence ending “the part I wish someone understood is …”. Read it back and circle the words you most want someone to hear.", "把“我最希望有人明白的那一部分是……”写完。读一遍，圈出你最希望有人听到的几个字。")
+        first = ("Write one sentence naming the part you wish someone understood. Read it back and circle the words you most want someone to hear.", "用一句话写下你最希望有人理解的那一部分。读一遍，圈出你最希望有人听到的几个字。")
     elif need == "new angle":
         first = ("Pick one thought about this moment. Write the words “One possible reading is” before it. Underneath, add one piece of information you would need to be more certain.", "挑出此刻的一个念头，在它前面写上“一种可能的解释是”。在下面写出一条能帮助自己判断的信息。")
     note = a.get("detail", "").strip()
     if note:
         if need == "be understood":
-            first = ("Underline one part of your note you wish someone understood. Finish the line “What matters to me about that is …” using just a few words.", "在补充的话里划出你最希望有人理解的一处，接着用几个字补完“这件事里，我在意的是……”。")
+            first = ("Choose one part of the situation you described that you wish someone understood. Write a few words about why it matters to you, then circle the part you want heard first.", "从描述的事情里选出你最希望有人理解的一处，用几个字写下它为什么重要，再圈出最想先被听见的那一点。")
         elif need == "new angle":
             first = ("Take one sentence from your note. Mark what you could verify in it, then write one question about the part you are less sure of.", "从补充描述里挑一句话，标出可以核实的部分，再针对不太确定的部分写一个问题。")
         elif need == "words for someone":
-            first = ("Copy one detail from your note into a private message draft. Add one sentence beginning “It would help me if …”. Read the two lines together before deciding whether to share.", "从补充的话里挑一个细节放进消息草稿，再加一句“如果能……，会对我有帮助”。把两句连起来读一遍，再决定是否分享。")
+            first = ("Choose one fact from the situation you described for a private message draft. Add one specific request, such as listening for a minute or helping choose a next step. Read it once before deciding whether to share.", "从描述的事情里选一个事实写进消息草稿，再加一个具体请求，比如先听一分钟或陪你选下一步。读一遍，再决定是否分享。")
     first_text = _local(first, lang)
-    if mode == "deep":
+    if need == "be more direct":
+        # Keep one actionable instruction, rather than adding another explanation.
+        first_text = re.split(r"(?<=[。.!?])\s*", first_text, maxsplit=1)[0]
+    # Adapt the task itself, rather than just repeating the selected signal.
+    signal = a.get("signal")
+    if need not in ("quiet down", "let me get quiet first"):
+        if signal == "scrolling away":
+            first_text = _local(("Put the scrolling app out of sight for this one action. ", "先把正在刷的应用收起来，只留出做这一个动作的时间。"), lang) + first_text
+        elif signal == "self-blame starts":
+            first_text = _local(("Treat this as a trial, with no score or verdict about yourself. ", "把它当作一次尝试，不评分，也不据此评价自己。"), lang) + first_text
+        elif signal == "chest tightens":
+            first_text = _local(("Use a comfortable, supported position; stop the exercise if it feels uncomfortable. ", "先找个舒服、有支撑的位置；练习让你不舒服时就停。"), lang) + first_text
+    if a["intensity"] >= 4 or a.get("feeling") == "tired" or signal == "suddenly sleepy":
+        first_text += _local((" Start with only the first instruction for 30 seconds; the rest can wait.", "先只做第一条指引，试三十秒，后面的都可以等一等。"), lang)
+    elif a.get("feeling") == "afraid":
+        first_text += _local((" Keep it private for now; no sending or committing is needed.", "暂时只留给自己，不用发送或作出承诺。"), lang)
+    elif a.get("feeling") == "irritated" and key == "relationship":
+        first_text += _local((" Leave the draft unsent and return to it after a short pause.", "先不发送草稿，停一会儿再回来看。"), lang)
+    if need == "give me order":
+        first_text = _local(("Follow these instructions in order, stopping after the first useful change: ", "按下面的顺序做，出现一点有用的变化就可以停："), lang) + first_text
+    elif need == "make it smaller with me":
+        first_text += _local((" If company would help, ask someone you trust to stay with you for that one minute.", "如果有人陪着更容易，可以请一个信任的人只陪你这一分钟。"), lang)
+    elif need == "give me choices":
+        first_text = _local(("Choose one: do the action below now, or save its first instruction for later. Either choice is enough. ", "只选一种：现在做下面的动作，或把第一条指引记下来留待稍后。选好就够了。"), lang) + first_text
+    if mode == "deep" and need != "be more direct":
         first_text += (" " if lang == "en" else "") + _local(SCENE_ADAPTATIONS[a["scene"]], lang)
     return first_text, _local(second, lang)
 
@@ -324,6 +423,10 @@ def _action(mode, a, lang, variant, next_step=False):
 def _feeling(mode, a, lang):
     state = a.get("state")
     feeling = a.get("feeling")
+    if feeling == "my own words":
+        word = a.get("feeling_word", "").strip()
+        return (f"“{word}”是你给这份感受的名称，强度为 {a['intensity']}/5。可以同时有几种感受，也可以随时改词。"
+                if lang == "zh" else f"“{word}” is your word for this feeling, at {a['intensity']}/5. More than one feeling can fit; you can change the word at any time.")
     descriptor = _local(FEELINGS[feeling] if feeling else STATE_FEELINGS[state], lang)
     selected = label("feeling", feeling, lang) if feeling else ""
     if mode == "deep":
@@ -343,8 +446,8 @@ def _evidence(mode, a, lang):
     else:
         text = f"你选的可能来源是“{scene}”。" if lang == "zh" else f"You marked “{scene}” as a possible source."
     note = a.get("detail", "").strip()
-    if note:
-        text += f" 你记下了“{note}”。" if lang == "zh" else f" In your words, “{note}”."
+    if note and _specific_actions(_approach_key(mode, a), note):
+        text += _local((" The situation you described gives us a concrete place to try the action below.", "你描述的事情提供了一个具体切入点，可以用下面的动作试一试。"), lang)
     context = _local(APPROACHES[_approach_key(mode, a)].context, lang)
     return text + (" " if lang != "zh" else "") + context
 
@@ -404,18 +507,18 @@ def follow_up(mode, answers, lang, kind, variant="default"):
     setting = _setting(mode, a, lang)
     if kind == "trigger":
         # The person supplies the event and thought; the app never fills in guesses.
-        cue = label("signal", a["signal"], lang) if a.get("signal") else label("feeling", a["feeling"], lang)
+        cue = label("signal", a["signal"], lang) if a.get("signal") else feeling_name(a, lang)
         if a.get("detail", "").strip():
             start = _local(("Take one moment from your note.", "从你补充的话里挑出一个瞬间。"), lang)
         else:
             start = _local((f"Think of one moment related to “{setting}.”", f"回想一个与“{setting}”有关的瞬间。"), lang)
-        lines = (f"What happened? ___\nWhat thought crossed my mind, if any? ___\nWhen did I first notice “{cue}”? ___",
-                 f"当时发生了什么？___\n脑中闪过什么念头？没有或想不起可以留白。___\n我什么时候第一次察觉到“{cue}”？___")
+        lines = (f"1. Write one thing that happened just before the shift.\n2. Note the first thought you remember, if any.\n3. Place “{cue}” before or after that thought. Leave the order uncertain if you cannot recall it.",
+                 f"1. 写下感受变化前刚发生的一件事。\n2. 记下能想起的第一个念头；没有也可以。\n3. 看看“{cue}”出现在念头之前还是之后，记不清顺序就暂时不下结论。")
         return start + "\n" + _local(lines, lang)
     if kind == "express":
         feeling = a.get("feeling")
         if feeling:
-            word = label("feeling", feeling, lang)
+            word = feeling_name(a, lang)
             intro = f"我现在的感受最接近“{word}”。" if lang == "zh" else f"The closest word for how I feel is “{word}.”"
         else:
             word = label("state", a["state"], lang)
@@ -428,7 +531,7 @@ def summary(mode, answers, lang, completed=(), variant="default"):
     """Close on the user's own selection and one available action, without another prompt."""
     a = answers
     field = "feeling" if mode == "light" else "state"
-    word = label(field, a[field], lang)
+    word = feeling_name(a, lang) if a.get("feeling") else label(field, a[field], lang)
     setting = _setting(mode, a, lang)
     lead = (f"你记下了“{word}”（{a['intensity']}/5），与“{setting}”有关。留给自己的一个动作："
             if lang == "zh" else f"You noted “{word}” ({a['intensity']}/5) in connection with “{setting}.” One action to keep: ")

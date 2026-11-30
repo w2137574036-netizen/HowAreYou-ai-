@@ -24,13 +24,15 @@ license: Apache License 2.0
 
 [Open HowAreYou](https://howareyou-ai.streamlit.app/)
 
-Yihang Wang developed this bilingual Streamlit tool for naming everyday feelings and choosing a small next step. Quick Emotion Check guides the user through their current feeling, source, signals and preferred support. Recurring Pattern Review focuses on a recurring state, its setting and its early signs. Each mode has an independent draft, result and ending.
+This bilingual Streamlit tool helps people name everyday feelings and choose a small next step. Quick Emotion Check guides the user through their current feeling, source, signals and preferred support. Recurring Pattern Review focuses on a recurring state, its setting and its early signs. Each mode has an independent draft, result and ending. People can use their own feeling words, correct them in a result, and leave a source or setting uncertain.
 
 ## How a reflection is made
 
 The app uses bilingual rules for all five sections. A user can finish immediately or explore up to four distinct follow-ups. Switching languages translates the same selections, result and completed topics. The optional note stays in the user's own words.
 
-When a model provider is configured, users can choose model-assisted action selection at submission. The provider receives the current mode’s answers, optional note and two candidate actions. The app accepts only a choice between those actions. The first configured provider is used in the original priority order of Claude, DeepSeek and Zhipu. Network errors or unusable replies select the local action, and the result explains how the action was chosen. Displaying or translating an existing result makes no model request.
+When a model provider is configured and passes a connectivity check, users can choose model-assisted action selection at submission. The provider receives the current mode’s answers, optional note and two candidate actions. The app accepts only a choice between those actions. The first configured provider is used in the original priority order of Claude, DeepSeek and Zhipu. A five-second connectivity check uses generic content without user answers; its result is cached for five minutes. Unavailable providers have no feature checkbox or unused model privacy description. Network errors or unusable replies at submission select the local action, and the result explains the fallback. Displaying or translating an existing result never sends the reflection again.
+
+Explicit task details such as math homework, a presentation, a draft or an exam select concrete actions. Relationship replies and disagreements have separate strategies. Intensity, fatigue and behavioral signals change the burden of the first action. Rules do not infer motives or diagnose conditions; unusual or ambiguous notes may not change the selected action.
 
 ## Privacy and safety
 
@@ -53,11 +55,11 @@ The app works with no API key. Existing secrets or environment variables remain 
 python -m unittest discover -s tests -v
 ```
 
-## Verified on 2026-11-29
+## Verified on 2026-11-30
 
-The 18 Python tests cover input-specific bilingual results, optional fields, crisis routing, provider consent and failure handling. The content tests also cover 1,024 combinations of scenarios, languages and action variants.
+The 25 Python tests cover input-specific bilingual results, custom feeling corrections, uncertain sources, optional fields, crisis routing across both free-text inputs, provider consent, readiness and failure handling. The content tests also cover 1,356 combinations of scenarios, languages and action variants.
 
-Real Chrome tests exercise both complete reflection modes at 1280 × 800 and 390 × 844, including language switches at every step, retained notes, language preference on a later visit, four distinct follow-ups, isolated mode state, immediate finish, restart and safety interruption. Separate layout inspection includes 320 × 568. A local failing proxy verifies the real model SDK failure path without sending data to an external provider.
+Real Chrome tests exercise both complete reflection modes at 1280 × 800 and 390 × 844, including language switches at every step, retained notes, custom feeling entry and correction, language preference on a later visit, four distinct follow-ups, isolated mode state, immediate finish, restart and safety interruption. The scrollable document begins below the fixed language strip, with automated bounds checks at each language switch. A local failing proxy verifies the real model SDK failure path and hidden unavailable controls without sending data to an external provider. All browser contexts and temporary test servers are closed afterward; the application contains no preset test answers or demonstration pages.
 
 Browser regression tests use a test-only installation of Playwright.
 

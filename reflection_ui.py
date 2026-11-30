@@ -3,7 +3,6 @@
 from pathlib import Path
 
 import streamlit as st
-import streamlit.components.v1 as components
 
 
 LANGUAGES = {"en": "English", "zh": "中文"}
@@ -16,11 +15,12 @@ COPY = {
         "light": ("Quick Emotion Check", "Find a word for what you feel now and choose one thing to try."),
         "deep": ("Recurring Pattern Review", "Explore when a feeling returns and what you notice just before it."),
         "about": "About HowAreYou",
-        "purpose": "Yihang Wang built HowAreYou to help people put everyday feelings into words. "
-                   "The quick check focuses on one moment. The pattern review lets you compare "
+        "purpose": "Use HowAreYou to put everyday feelings into words and choose a next step. "
+                   "The quick check focuses on one moment. The pattern review helps you notice "
                    "what tends to happen around a recurring feeling.",
-        "design": "The quiet cherry blossoms and short choices leave room to think. "
-                  "You decide which words fit and when to finish.",
+        "design": "Reflections use rules based on your answers. They may miss context. "
+                  "You can change a feeling word, edit your answers, or finish at any time.",
+        "scope": "For everyday reflection, not diagnosis or treatment. In immediate danger, contact local emergency services.",
         "limits": "HowAreYou is a non-diagnostic reflection tool. It cannot assess your safety, "
                   "provide therapy, or contact help for you. If anyone is in immediate danger, "
                   "contact local emergency services.",
@@ -37,9 +37,10 @@ COPY = {
         "light": ("快速整理当下情绪", "给眼前的感受找一个贴切的词，选一件现在就能尝试的小事。"),
         "deep": ("梳理反复出现的模式", "回顾熟悉的情绪常在什么时候出现，以及出现前有哪些信号。"),
         "about": "关于 HowAreYou",
-        "purpose": "Yihang Wang 开发了 HowAreYou，希望人们更容易说清日常感受。"
+        "purpose": "HowAreYou 帮助你整理日常感受，选择下一步可以做的事。"
                    "快速整理聚焦一个当下的片段，模式梳理帮助你回顾一种感受反复出现时的情境。",
-        "design": "淡淡的樱花和简短的选项给思考留出空间。你可以自己判断哪种说法贴切，也可以随时结束。",
+        "design": "整理内容由规则结合你的回答生成，可能遗漏背景。你可以修改感受的名称、调整回答，也可以随时结束。",
+        "scope": "供日常自我整理使用，不提供诊断或治疗。若有紧迫危险，请联系当地急救服务。",
         "limits": "本工具仅供非诊断性的自我反思，无法评估安全状况、提供心理治疗或代为呼救。"
                   "若有人正面临紧迫危险，请联系当地急救服务。",
         "privacy": "回答暂存在服务器内存中，供本次会话使用。在某个模式中重新开始，会清除该模式原有的回答和结果。"
@@ -84,14 +85,14 @@ def language_control():
     if preference in LANGUAGES:
         # The iframe receives only a validated language ID. HTTPS also supports
         # partitioned cookies when the app is embedded on another site.
-        components.html(
+        st.iframe(
             f"""<script>
             try {{
               const policy = location.protocol === "https:" || document.baseURI.startsWith("https:")
                 ? "; Secure; SameSite=None; Partitioned" : "; SameSite=Lax";
               document.cookie = "{LANG_COOKIE}={preference}; Path=/; Max-Age=31536000" + policy;
             }} catch {{ /* The selection still works for this session if cookies are blocked. */ }}
-            </script>""", height=0, width=0,
+            </script>""", height=1, width=1, tab_index=-1,
         )
     return language
 
@@ -109,13 +110,19 @@ def render_home(language, on_select):
             st.caption(description)
 
 
-def render_about(language, privacy_text=None):
+def render_scope(language):
+    st.caption(COPY[language]["scope"])
+
+
+def render_about(language, provider=None):
     t = COPY[language]
     with st.expander(t["about"]):
         st.write(t["purpose"])
         st.write(t["design"])
         st.write(t["limits"])
         st.write(t["privacy"])
-        st.write(t["model_privacy"])
-        if privacy_text:
-            st.write(privacy_text)
+        if provider:
+            st.write(t["model_privacy"])
+        else:
+            st.write("The hosting service has its own data handling policies." if language == "en"
+                     else "托管平台另有其数据处理政策。")

@@ -2,9 +2,9 @@ from html import escape
 
 import streamlit as st
 
-from model_support import configured_provider, select_action
+from model_support import available_provider, select_action
 from reflection import OPTIONS, follow_up, label, reflection, summary
-from reflection_ui import apply_style, language_control, render_about, render_home
+from reflection_ui import apply_style, language_control, render_about, render_home, render_scope
 from safety import crisis_response, detect_crisis
 
 
@@ -14,6 +14,7 @@ UI = {
         "home": "Back to both modes", "step_words": ["Feeling", "Source", "Support"],
         "step_titles": ["Which feeling is closest?", "Where might it come from?", "What would help right now?"],
         "feeling": "Feeling", "intensity": "Intensity (1 = mild, 5 = very strong)",
+        "feeling_word": "Your word for this feeling", "rename": "Change the feeling word",
         "source": "Possible source", "need": "What you would like",
         "optional_feeling": "Feeling, if you can name it (optional)",
         "state": "Which state keeps coming back?", "scene": "When do you notice it?",
@@ -21,7 +22,7 @@ UI = {
         "optional_signal": "Any body, thought or behavior signal? (optional)",
         "support": "What kind of support would suit you?",
         "detail": "What happened, in your own words? (optional)",
-        "privacy": "Your answers stay in this app session unless you choose model assistance. Leave out names and contact details.",
+        "privacy": "Leave out names and contact details. Your answers are kept only for this session; see About for details.",
         "model": "Let {provider} help choose my action",
         "consent": "On submission, {provider} will receive this mode’s choices and optional note to select between two suggested actions. Its data policies apply.",
         "back": "Back", "next": "Continue", "start": "See my reflection",
@@ -39,6 +40,7 @@ UI = {
         "home": "返回模式选择", "step_words": ["感受", "来源", "需要"],
         "step_titles": ["现在最接近哪种感受？", "它更可能从哪里来？", "此刻你想得到什么帮助？"],
         "feeling": "当下的感受", "intensity": "感受强度（1 为轻微，5 为非常强烈）",
+        "feeling_word": "用你自己的词形容这份感受", "rename": "修改感受的名称",
         "source": "可能的来源", "need": "希望得到的帮助",
         "optional_feeling": "如果能找到合适的词，你的感受是什么？（选填）",
         "state": "最近反复出现的状态是什么？", "scene": "你常在什么时候察觉它？",
@@ -63,7 +65,7 @@ FOLLOW_UPS = ("understand", "action", "trigger", "express")
 
 
 def new_session():
-    return {"step": 1, "screen": "questions", "answers": {"intensity": 3, "detail": ""},
+    return {"step": 1, "screen": "questions", "answers": {"intensity": 3, "detail": "", "feeling_word": ""},
             "completed": [], "variant": "default", "source": "local", "use_model": False}
 
 
@@ -85,10 +87,14 @@ def record_input(mode, field, key):
         return
     value = st.session_state[key]
     session["answers"][field] = value
-    if field == "detail":
-        kind = detect_crisis(value)
+    if field in ("detail", "feeling_word"):
+        kind = detect_crisis(session["answers"].get("detail", ""), session["answers"].get("feeling_word", ""))
         if kind:
             session.update(screen="crisis", crisis=kind)
+            return
+    if field == "feeling_word" and session["screen"] == "result":
+        session["answers"]["feeling"] = "my own words" if value.strip() else "unclear"
+        session.update(source="local", variant="default")
 
 
 def widget_args(mode, field, language):
@@ -109,6 +115,15 @@ def intensity(mode, session, language):
               **widget_args(mode, "intensity", language))
 
 
+def feeling_word(mode, session, language):
+    st.text_input(UI[language]["feeling_word"], value=session["answers"].get("feeling_word", ""),
+                  max_chars=80, **widget_args(mode, "feeling_word", language))
+
+
+def feeling_ready(answers):
+    return answers.get("feeling") != "my own words" or bool(answers.get("feeling_word", "").strip())
+
+
 def render_steps(language, current):
     items = []
     for index, word in enumerate(UI[language]["step_words"], start=1):
@@ -123,15 +138,17 @@ def set_step(session, step):
 
 def submit(mode, session):
     answers = session["answers"]
-    kind = detect_crisis(answers.get("detail", ""))
+    kind = detect_crisis(answers.get("detail", ""), answers.get("feeling_word", ""))
     if kind:
         session.update(screen="crisis", crisis=kind)
         return
     session.update(screen="result", completed=[], source="local", variant="default")
-    provider = configured_provider()
+    provider = st.session_state.get("active_provider")
     if session["use_model"] and provider:
         candidates = [reflection(mode, answers, "en", v)[3][1] for v in ("default", "alternate")]
         session["variant"], session["source"] = select_action(provider, answers, candidates)
+        if session["source"] == "fallback":
+            st.session_state.failed_provider = provider
 
 
 def last_inputs(mode, session, language):
@@ -139,7 +156,7 @@ def last_inputs(mode, session, language):
     st.caption(t["privacy"])
     st.text_area(t["detail"], value=session["answers"]["detail"], max_chars=1000, height=100,
                  **widget_args(mode, "detail", language))
-    provider = configured_provider()
+    provider = st.session_state.get("active_provider")
     if provider:
         st.checkbox(t["model"].format(provider=provider), value=session["use_model"],
                     **widget_args(mode, "use_model", language))
@@ -153,9 +170,11 @@ def render_light(language, session):
     st.subheader(t["step_titles"][step - 1], anchor=False)
     if step == 1:
         choice("light", session, language, "feeling")
+        if answers.get("feeling") == "my own words":
+            feeling_word("light", session, language)
         intensity("light", session, language)
         st.button(t["next"], type="primary", on_click=set_step, args=(session, 2),
-                  disabled=not answers.get("feeling"))
+                  disabled=not answers.get("feeling") or not feeling_ready(answers))
         return
     if step == 2:
         choice("light", session, language, "source")
@@ -177,11 +196,13 @@ def render_deep(language, session):
     t = UI[language]
     choice("deep", session, language, "state")
     choice("deep", session, language, "feeling", "optional_feeling")
+    if session["answers"].get("feeling") == "my own words":
+        feeling_word("deep", session, language)
     intensity("deep", session, language)
     for field in ("scene", "signal", "support"):
         choice("deep", session, language, field)
     last_inputs("deep", session, language)
-    ready = all(session["answers"].get(f) for f in ("state", "scene", "signal", "support"))
+    ready = all(session["answers"].get(f) for f in ("state", "scene", "signal", "support")) and feeling_ready(session["answers"])
     if st.button(t["start"], type="primary", disabled=not ready, width="stretch"):
         submit("deep", session)
         st.rerun()
@@ -203,11 +224,14 @@ def render_result(mode, language, session):
     answers, variant = session["answers"], session["variant"]
     source = session["source"]
     st.subheader(t["result"], anchor=False)
-    st.caption(t[source] if source in ("local", "fallback") else t["assisted"].format(provider=source))
+    if source != "local":
+        st.caption(t["fallback"] if source == "fallback" else t["assisted"].format(provider=source))
     for heading, body in reflection(mode, answers, language, variant):
         with st.container(border=True):
             st.markdown(f"#### {heading}")
             show_text(body)
+    with st.expander(t["rename"]):
+        feeling_word(mode, session, language)
     st.button(t["finish"], type="primary", width="stretch",
               on_click=session.update, kwargs={"screen": "done"})
     for kind in session["completed"]:
@@ -228,6 +252,9 @@ def main():
     st.set_page_config(page_title="HowAreYou", page_icon="🌸", layout="centered")
     apply_style()
     language = language_control()
+    render_scope(language)
+    provider = available_provider()
+    st.session_state.active_provider = None if provider == st.session_state.get("failed_provider") else provider
     t = UI[language]
     if "sessions" not in st.session_state:
         st.session_state.sessions = {mode: new_session() for mode in ("light", "deep")}
@@ -255,7 +282,7 @@ def main():
                 show_text(summary(mode, session["answers"], language,
                                   session["completed"], session["variant"]))
             st.button(t["restart"], type="primary", on_click=restart, args=(mode,))
-    render_about(language)
+    render_about(language, provider=st.session_state.active_provider)
 
 
 if __name__ == "__main__":
