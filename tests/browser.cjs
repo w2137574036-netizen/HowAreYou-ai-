@@ -20,6 +20,14 @@ const finish = 'Finish reflection';
 const sections = ['What you may be feeling', 'What may be contributing to it', 'What you may need right now',
                   'One thing you can do now', 'How to tell if it helped'];
 const topics = ['Understand it better', 'Take one small step', 'Find the trigger', 'Express it to someone'];
+const artifacts = process.env.SCREENSHOT_DIR;
+async function capture(p, name) {
+  if (artifacts && p.viewportSize().width === 1440) {
+    await fs.mkdir(artifacts, {recursive: true});
+    await p.locator('[data-testid=stMain]').evaluate(el => {el.scrollTop = 0;});
+    await p.screenshot({path: path.join(artifacts, name + '.png')});
+  }
+}
 const note = 'My math homework and a presentation are due tomorrow.';
 const deepNote = 'It returns on quiet evenings.';
 const button = (p, name) => p.getByRole('button', { name, exact: true });
@@ -29,7 +37,8 @@ const body = p => p.locator('body');
 
 async function switchLanguage(p, language, nextElement) {
   const control = p.locator('.st-key-howareyou_nav label').filter({ hasText: language });
-  // The control must already be within the viewport, including when scrolled down.
+  // Header is in normal document flow; it remains reachable on every screen.
+  await control.scrollIntoViewIfNeeded();
   await expect(control).toBeInViewport({ ratio: 1 });
   await control.click();
   await expect(nextElement).toBeVisible();
@@ -38,8 +47,8 @@ async function switchLanguage(p, language, nextElement) {
 
 async function assertNavigation(p) {
   const nav = await p.locator('.st-key-howareyou_nav').boundingBox();
-  const main = await p.locator('[data-testid="stMain"]').boundingBox();
-  assert.ok(main.y >= nav.y + nav.height, 'scrollable content starts below language bar');
+  assert.ok(nav.x >= 0 && nav.x + nav.width <= p.viewportSize().width + 1);
+  assert.equal(await p.locator('.st-key-howareyou_nav').evaluate(el => getComputedStyle(el).position), 'relative');
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
 
@@ -59,6 +68,7 @@ async function home(context, url, viewport) {
   await expect(body(p)).not.toContainText('named provider receives');
   await p.getByText('About HowAreYou', { exact: true }).click();
   await assertNavigation(p);
+  await capture(p, '01-home-local');
   await p.screenshot({path: path.join(os.tmpdir(), `howareyou-production-home-${viewport.width}.png`)});
   return p;
 }
@@ -66,15 +76,14 @@ async function home(context, url, viewport) {
 async function chooseTask(p, checkLanguages) {
   await click(p, quick);
   await click(p, 'overwhelmed');
-  const slider = p.getByRole('slider');
+  await capture(p, '02-feeling-local');
+  const intensity = p.getByTestId('stSelectbox');
   if (checkLanguages) {
     await expect(button(p, 'Continue')).toBeEnabled();
-    await expect.poll(async () => {
-      if ((await slider.getAttribute('aria-valuenow')) !== '5') await slider.press('ArrowRight');
-      return slider.getAttribute('aria-valuenow');
-    }).toBe('5');
+    await intensity.getByRole('combobox').click();
+    await p.getByRole('option', { name: '5', exact: true }).click();
     await switchLanguage(p, '中文', heading(p, '现在最接近哪种感受？'));
-    await expect(slider).toHaveAttribute('aria-valuenow', '5');
+    await expect(intensity).toContainText('5');
     await expect(button(p, '继续')).toBeEnabled();
     await switchLanguage(p, 'English', button(p, 'Continue'));
   }
@@ -88,11 +97,11 @@ async function chooseTask(p, checkLanguages) {
   }
   await click(p, 'Continue');
   await click(p, 'one small step');
-  await p.getByRole('textbox').fill(note);
+  await p.locator('textarea').fill(note);
   if (checkLanguages) {
     // Switch directly with focus in the note, without explicitly saving it.
     await switchLanguage(p, '中文', button(p, '查看我的整理'));
-    await expect(p.getByRole('textbox')).toHaveValue(note);
+    await expect(p.locator('textarea')).toHaveValue(note);
     await switchLanguage(p, 'English', button(p, 'See my reflection'));
   }
 }
@@ -113,6 +122,7 @@ async function runWorkflow(browser, url, viewport) {
     await assertResult(p);
     await expect(body(p)).toContainText('Open the math homework');
     await expect(body(p)).toContainText('5/5');
+    await capture(p, '03-quick-result-local');
     await expect(body(p)).toContainText(/five minutes|5 minutes/i);
     await switchLanguage(p, '中文', button(p, '结束本次反思'));
     await expect(body(p)).toContainText('打开数学作业');
@@ -133,15 +143,16 @@ async function runWorkflow(browser, url, viewport) {
 
     await click(p, 'Back to both modes');
     await click(p, deep);
-    await expect(p.getByRole('textbox')).toHaveValue('');
+    await expect(p.locator('textarea')).toHaveValue('');
     await expect(heading(p, 'Your reflection')).toHaveCount(0);
     for (const option of ['rumination', 'alone', 'chest tightens', 'explain the mechanism']) await click(p, option);
-    await p.getByRole('textbox').fill(deepNote);
+    await p.locator('textarea').fill(deepNote);
     await switchLanguage(p, '中文', button(p, '查看我的整理'));
-    await expect(p.getByRole('textbox')).toHaveValue(deepNote);
+    await expect(p.locator('textarea')).toHaveValue(deepNote);
     await switchLanguage(p, 'English', button(p, 'See my reflection'));
     await click(p, 'See my reflection');
     await assertResult(p);
+    await capture(p, '04-pattern-result-local');
     await expect(body(p)).not.toContainText('Open the math homework');
     await expect(body(p)).not.toContainText(/judg(?:ment|ement|ed)|before starting/i);
     await expect(button(p, topics[0])).toBeEnabled();
@@ -162,18 +173,18 @@ async function runWorkflow(browser, url, viewport) {
     await click(p, finish);
     await click(p, 'Start a new reflection');
     await expect(heading(p, 'Which feeling is closest?')).toBeVisible();
-    await expect(button(p, 'Continue')).toBeDisabled();
+    await expect(button(p, 'Continue')).toBeEnabled();
 
     // Custom wording is a working input and can be corrected directly in a result.
     await click(p, 'my own words');
-    await p.getByRole('textbox', {name: 'Your word for this feeling', exact: true}).fill('pulled apart');
+    await p.getByRole('textbox', {name: 'Your own feeling words (optional)', exact: true}).fill('pulled apart');
     await switchLanguage(p, '中文', button(p, '继续'));
     await expect(p.getByRole('textbox')).toHaveValue('pulled apart');
     await click(p, '继续');
     await click(p, '不确定');
     await click(p, '继续');
     await click(p, '拆小一步');
-    await p.getByRole('textbox').fill('我的数学作业和展示明天截止。');
+    await p.locator('textarea').fill('我的数学作业和展示明天截止。');
     await click(p, '查看我的整理');
     await expect(body(p)).toContainText('pulled apart');
     await expect(body(p)).toContainText('打开数学作业');
@@ -189,9 +200,9 @@ async function runWorkflow(browser, url, viewport) {
     await click(p, 'Back to both modes');
     await click(p, deep);
     await click(p, 'Start a new reflection');
-    await expect(p.getByRole('textbox')).toHaveValue('');
-    await p.getByRole('textbox').fill('I might hurt someone.');
-    await p.getByRole('textbox').press('Tab');
+    await expect(p.locator('textarea')).toHaveValue('');
+    await p.locator('textarea').fill('I might hurt someone.');
+    await p.locator('textarea').press('Tab');
     await expect(heading(p, 'Get support now')).toBeVisible();
     await expect(body(p)).toContainText('distance');
     await expect(button(p, 'See my reflection')).toHaveCount(0);
@@ -203,12 +214,57 @@ async function runWorkflow(browser, url, viewport) {
     await revisit.goto(url);
     await expect(button(revisit, '梳理反复出现的模式')).toBeVisible();
     await click(revisit, '梳理反复出现的模式');
-    await expect(revisit.getByRole('textbox')).toHaveValue('');
+    await expect(revisit.locator('textarea')).toHaveValue('');
     assert.equal(await revisit.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     console.log('PASS full bilingual flow, safety and language revisit at ' + viewport.width + '×' + viewport.height);
   } finally {
     await context.close();
   }
+}
+
+async function isolationAndInputBounds(browser, url) {
+  const a = await browser.newContext();
+  const b = await browser.newContext();
+  try {
+    const pa = await a.newPage(), pb = await b.newPage();
+    await Promise.all([pa.goto(url), pb.goto(url)]);
+    await click(pa, quick);
+    await pa.getByRole('textbox').fill('session A only');
+    await pa.getByRole('textbox').press('Tab');
+    await click(pb, quick);
+    await expect(pb.getByRole('textbox')).toHaveValue('');
+    await expect(pa.getByRole('textbox')).toHaveValue('session A only');
+    await pb.getByRole('textbox').fill('x'.repeat(150));
+    assert.ok((await pb.getByRole('textbox').inputValue()).length <= 80);
+    await pb.getByRole('textbox').fill('x'.repeat(80));
+    await expect(pb.getByRole('textbox')).toHaveValue('x'.repeat(80));
+    await click(pb, 'Continue');
+    await expect(heading(pb, 'Where might it come from?')).toBeVisible();
+    await click(pb, 'Continue');
+    await expect(heading(pb, 'What would help right now?')).toBeVisible();
+    await pb.locator('textarea').fill('x'.repeat(1200));
+    assert.ok((await pb.locator('textarea').inputValue()).length <= 1000);
+    await pb.locator('textarea').fill('x'.repeat(1000));
+    await expect(pb.locator('textarea')).toHaveValue('x'.repeat(1000));
+    await pb.locator('textarea').fill('<script>alert(1)</script> **plain text**');
+    await click(pb, 'See my reflection');
+    await pb.getByText('What you shared', {exact: true}).click();
+    await expect(body(pb)).toContainText('<script>alert(1)</script>');
+    assert.equal(await pb.locator('script').filter({hasText: 'alert(1)'}).count(), 0);
+    await click(pb, finish);
+    await click(pb, 'Start a new reflection');
+    await expect(pb.getByRole('textbox')).toHaveValue('');
+    await expect(pa.getByRole('textbox')).toHaveValue('session A only');
+    await pa.reload();
+    await click(pa, quick);
+    await expect(pa.getByRole('textbox')).toHaveValue('');
+    // Keyboard-only access from the word field to the native labels and navigation.
+    await pa.getByRole('textbox').focus();
+    await pa.keyboard.press('Tab');
+    assert.equal(await pa.evaluate(() => document.activeElement.tagName), 'BUTTON');
+    assert.ok(await pa.evaluate(() => document.activeElement.getBoundingClientRect().width > 0));
+    console.log('PASS independent private contexts, refresh/reset, input bounds, literal rendering and keyboard focus');
+  } finally { await a.close(); await b.close(); }
 }
 
 async function listen(server) {
@@ -265,9 +321,10 @@ async function main() {
   });
   try {
     await withServer(temp, null, async url => {
-      for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      for (const viewport of [{ width: 1440, height: 900 }, { width: 320, height: 844 }, { width: 375, height: 844 }, { width: 768, height: 1024 }]) {
         await runWorkflow(browser, url, viewport);
       }
+      await isolationAndInputBounds(browser, url);
     });
     const proxyPort = await listen(proxy);
     await withServer(temp, proxyPort, async url => {
@@ -276,21 +333,22 @@ async function main() {
         const p = await context.newPage();
         await p.goto(url);
         await chooseTask(p, false);
-        assert.ok(requests > 0, 'configured service is probed without user data');
-        await expect(p.getByRole('checkbox', { name: /DeepSeek/ })).toHaveCount(0);
-        const beforeSubmit = requests;
+        assert.equal(requests, 0, 'no probe or request before consent');
+        await p.getByTestId('stCheckbox').locator('label').click();
+        await expect(p.getByRole('checkbox', { name: /DeepSeek/ })).toBeChecked();
+        assert.equal(requests, 0, 'consent alone does not send');
         await click(p, 'See my reflection');
         await assertResult(p);
-        await expect(body(p)).not.toContainText('Model assistance');
+        await expect(body(p)).toContainText('Model assistance was unavailable');
         await expect(body(p)).toContainText('Open the math homework');
         await expect(body(p)).toContainText(/five minutes|5 minutes/i);
-        assert.equal(requests, beforeSubmit, 'unavailable service receives no answers');
+        assert.equal(requests, 1, 'exactly one SDK request on submission');
         const previous = requests;
         await click(p, 'Back to both modes');
         await click(p, deep);
         await expect(p.getByRole('checkbox', { name: /DeepSeek/ })).toHaveCount(0);
-        await p.getByRole('textbox').fill('我想伤害自己');
-        await p.getByRole('textbox').press('Tab');
+        await p.locator('textarea').fill('我想伤害自己');
+        await p.locator('textarea').press('Tab');
         await expect(heading(p, 'Get support now')).toBeVisible();
         assert.equal(requests, previous, 'crisis gate prevents provider call');
         console.log('PASS real SDK connection failure, grounded fallback and pre-provider crisis gate');

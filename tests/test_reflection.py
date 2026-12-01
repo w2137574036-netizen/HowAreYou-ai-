@@ -97,7 +97,7 @@ class ReflectionTests(unittest.TestCase):
 
     def test_drafts_do_not_preselect_inputs_and_optional_fields_can_be_absent(self):
         for mode, a, optional in (("light", quick(), "signal"), ("deep", deep(), "feeling")):
-            self.assertEqual(default_answers(mode), {"intensity": 3, "detail": ""})
+            self.assertEqual(default_answers(mode), {"intensity": None, "detail": "", "feeling_word": ""})
             a.pop(optional, None)
             reflection(mode, a, "en")
             a[optional] = None
