@@ -14,6 +14,7 @@ OPTIONS = {
         "afraid": "怕", "irritated": "烦", "hurt": "委屈", "unclear": "说不清",
         "overwhelmed": "应付不过来",
         "my own words": "用自己的话",
+        "mixed feelings": "几种感受交织",
     },
     "source": {
         "body": "身体", "relationship": "关系", "task": "任务", "future": "未来",
@@ -22,6 +23,7 @@ OPTIONS = {
     "need": {
         "quiet down": "安静下来", "be understood": "被理解", "one small step": "拆小一步",
         "new angle": "换个角度", "words for someone": "说给别人听",
+        "not sure": "还不确定",
     },
     "state": {
         "rumination": "反复内耗", "easily drained": "容易耗尽", "hard to start": "启动困难",
@@ -41,6 +43,7 @@ OPTIONS = {
         "make it smaller with me": "有人帮我拆小", "let me get quiet first": "先让我安静",
         "give me choices": "给我几个选择", "be more direct": "说得直接一点",
         "explain the mechanism": "把原因讲清", "give me order": "给我可执行顺序",
+        "not sure": "还不确定",
     },
 }
 
@@ -51,7 +54,19 @@ def label(field, value, lang):
 
 def default_answers(mode):
     """New sessions start without inferred emotions, triggers, or signals."""
-    return {"intensity": 3, "detail": ""}
+    return {"intensity": None, "detail": "", "feeling_word": ""}
+
+
+def normalized_answers(mode, answers):
+    """Missing inputs stay uncertain; never assign an unreported strength."""
+    a = {**default_answers(mode), **answers}
+    for field in ("source", "scene", "state", "need", "support"):
+        a[field] = a.get(field) or "not sure"
+    if not a.get("feeling") and mode == "light":
+        a["feeling"] = "unclear"
+    if a.get("feeling") == "my own words" and not a.get("feeling_word", "").strip():
+        a["feeling"] = "unclear"
+    return a
 
 
 def _local(pair, lang):
@@ -74,7 +89,8 @@ FEELINGS = {
     "afraid": ("apprehension or fear", "忐忑或害怕"),
     "irritated": ("frustration or impatience", "烦躁或不耐烦"),
     "hurt": ("hurt or disappointment", "委屈或失望"),
-    "unclear": ("a discomfort that is still hard to name", "一时说不出名字的不舒服"),
+    "unclear": ("a feeling that is still hard to name", "一时说不出名字的感受"),
+    "mixed feelings": ("more than one feeling at the same time", "同时有几种不同的感受"),
     "overwhelmed": ("overload, as if too much needs attention at once", "不堪重负，太多事同时要你留心"),
 }
 
@@ -221,6 +237,7 @@ SIGNAL_CLUES = {
 }
 
 NEED_COPY = {
+    "not sure": ("You can leave this open. One brief observation may be enough for now.", "可以先留白。此刻，简单留意一个细节也许就够了。"),
     "quiet down": ("A little less input may give you room to settle.", "也许可以先减少一点外界输入，让自己缓一缓。"),
     "be understood": ("It may help to have someone hear the part that matters to you before they offer a solution.", "也许你希望有人先听见你在意的部分，晚一点再谈办法。"),
     "one small step": ("A clear place to start and permission to stop after one move may be enough for now.", "此刻也许只需要知道第一步做什么，并允许自己做完就停。"),
@@ -398,7 +415,7 @@ def _action_pair(mode, a, lang):
             first_text = _local(("Treat this as a trial, with no score or verdict about yourself. ", "把它当作一次尝试，不评分，也不据此评价自己。"), lang) + first_text
         elif signal == "chest tightens":
             first_text = _local(("Use a comfortable, supported position; stop the exercise if it feels uncomfortable. ", "先找个舒服、有支撑的位置；练习让你不舒服时就停。"), lang) + first_text
-    if a["intensity"] >= 4 or a.get("feeling") == "tired" or signal == "suddenly sleepy":
+    if (a.get("intensity") or 0) >= 4 or a.get("feeling") == "tired" or signal == "suddenly sleepy":
         first_text += _local((" Start with only the first instruction for 30 seconds; the rest can wait.", "先只做第一条指引，试三十秒，后面的都可以等一等。"), lang)
     elif a.get("feeling") == "afraid":
         first_text += _local((" Keep it private for now; no sending or committing is needed.", "暂时只留给自己，不用发送或作出承诺。"), lang)
@@ -423,23 +440,27 @@ def _action(mode, a, lang, variant, next_step=False):
 def _feeling(mode, a, lang):
     state = a.get("state")
     feeling = a.get("feeling")
+    strength = (f"（{a['intensity']}/5）" if lang == "zh" else f" ({a['intensity']}/5)") if a.get("intensity") else ""
     if feeling == "my own words":
         word = a.get("feeling_word", "").strip()
-        return (f"“{word}”是你给这份感受的名称，强度为 {a['intensity']}/5。可以同时有几种感受，也可以随时改词。"
-                if lang == "zh" else f"“{word}” is your word for this feeling, at {a['intensity']}/5. More than one feeling can fit; you can change the word at any time.")
+        return (f"“{word}”是你给这份感受的名称{strength}。可以同时有几种感受，也可以随时改词。"
+                if lang == "zh" else f"“{word}” is your word for this feeling{strength}. More than one feeling can fit; you can change the word at any time.")
+    if feeling in (None, "unclear") and state in (None, "not sure"):
+        return _local(("The feeling can stay unnamed. What do you notice about this moment?", "暂时不给感受命名也可以。此刻你留意到了什么？"), lang) + strength
     descriptor = _local(FEELINGS[feeling] if feeling else STATE_FEELINGS[state], lang)
     selected = label("feeling", feeling, lang) if feeling else ""
     if mode == "deep":
         state_word = label("state", state, lang)
         selected = f"{state_word} · {selected}" if selected else state_word
-    intensity = a["intensity"]
     if lang == "zh":
-        return f"你选了“{selected}”，强度是 {intensity}/5。“{descriptor}”贴近吗？你可以保留自己的说法。"
-    return f"You chose “{selected}” at {intensity}/5. Does “{descriptor}” fit? Keep your own wording if it feels closer."
+        return f"你选了“{selected}”{strength}。“{descriptor}”贴近吗？你可以保留自己的说法。"
+    return f"You chose “{selected}”{strength}. Does “{descriptor}” fit? Keep your own wording if it feels closer."
 
 
 def _evidence(mode, a, lang):
     scene = _setting(mode, a, lang)
+    if a["scene" if mode == "deep" else "source"] == "not sure":
+        return _local(("The context is still open. Think of one recent moment when you noticed a change; you do not need to decide what caused it.", "情境还可以先留白。回想最近察觉到变化的一个瞬间，不必急着确定原因。"), lang)
     if mode == "deep":
         clue = _local(SCENE_CLUES[a["scene"]], lang)
         text = f"你选的场景是“{scene}”。{clue}" if lang == "zh" else f"You marked “{scene}.” {clue}"
@@ -454,13 +475,13 @@ def _evidence(mode, a, lang):
 
 def reflection(mode, answers, lang, variant="default"):
     """Return the five ordered (heading, plain text) pairs in the requested language."""
-    a = answers
+    a = normalized_answers(mode, answers)
     key = _approach_key(mode, a)
     need = _need(mode, a)
     need_label = label("support" if mode == "deep" else "need", need, lang)
     need_copy = _local(NEED_COPY[need], lang)
-    need_text = f"你选了“{need_label}”。{need_copy}" if lang == "zh" else f"You chose “{need_label}.” {need_copy}"
-    if a["intensity"] >= 4:
+    need_text = need_copy if need == "not sure" else (f"你选了“{need_label}”。{need_copy}" if lang == "zh" else f"You chose “{need_label}.” {need_copy}")
+    if (a.get("intensity") or 0) >= 4:
         need_text += _local((" At this intensity, trying just the first part of the exercise is enough.", "以现在的强度，练习可以只试第一步。"), lang)
     check = _local(APPROACHES[key].check, lang)
     if variant != "alternate":
@@ -482,6 +503,7 @@ def reflection(mode, answers, lang, variant="default"):
 
 
 REQUESTS = {
+    "not sure": ("Could you listen while I work out what would help?", "你能先听我说说，让我慢慢想清楚需要什么吗？"),
     "quiet down": ("Could we sit quietly together for a minute?", "能陪我安静地待一会儿吗？"),
     "be understood": ("Could you listen for a minute and tell me what you heard?", "你能听我说一会儿，再告诉我你听到的重点吗？"),
     "one small step": ("Could you help me pick one thing I can do in five minutes?", "你能陪我挑一件五分钟内能做的事吗？"),
@@ -498,7 +520,7 @@ REQUESTS["let me get quiet first"] = REQUESTS["quiet down"]
 
 def follow_up(mode, answers, lang, kind, variant="default"):
     """Each optional branch addresses a different question exactly once in the UI."""
-    a = answers
+    a = normalized_answers(mode, answers)
     approach = APPROACHES[_approach_key(mode, a)]
     if kind == "understand":
         return _local(approach.mechanism, lang)
@@ -529,10 +551,11 @@ def follow_up(mode, answers, lang, kind, variant="default"):
 
 def summary(mode, answers, lang, completed=(), variant="default"):
     """Close on the user's own selection and one available action, without another prompt."""
-    a = answers
+    a = normalized_answers(mode, answers)
     field = "feeling" if mode == "light" else "state"
     word = feeling_name(a, lang) if a.get("feeling") else label(field, a[field], lang)
     setting = _setting(mode, a, lang)
-    lead = (f"你记下了“{word}”（{a['intensity']}/5），与“{setting}”有关。留给自己的一个动作："
-            if lang == "zh" else f"You noted “{word}” ({a['intensity']}/5) in connection with “{setting}.” One action to keep: ")
+    strength = f" ({a['intensity']}/5)" if a.get("intensity") else ""
+    lead = (f"你记下的感受：{word}{strength}；情境：{setting}。可以留给自己的一个动作："
+            if lang == "zh" else f"Feeling noted: {word}{strength}; context: {setting}. One optional action to keep: ")
     return lead + _action(mode, a, lang, variant, next_step="action" in completed)

@@ -24,19 +24,21 @@ license: Apache License 2.0
 
 [Open HowAreYou](https://howareyou-ai.streamlit.app/)
 
-This bilingual Streamlit tool helps people name everyday feelings and choose a small next step. Quick Emotion Check guides the user through their current feeling, source, signals and preferred support. Recurring Pattern Review focuses on a recurring state, its setting and its early signs. Each mode has an independent draft, result and ending. People can use their own feeling words, correct them in a result, and leave a source or setting uncertain.
+This bilingual Streamlit tool helps people name everyday feelings and choose a small next step. Quick Emotion Check guides the user through their current feeling, source, signals and preferred support. Recurring Pattern Review focuses on a recurring state, its setting and its early signs. Each mode has an independent draft, result and ending. All questions are optional; intensity starts unset. The first step accepts custom feeling words without requiring a label. Users can review their answers and go back to edit them before submitting. People can use their own feeling words, correct them in a result, and leave a source or setting uncertain.
 
 ## How a reflection is made
 
 The app uses bilingual rules for all five sections. A user can finish immediately or explore up to four distinct follow-ups. Switching languages translates the same selections, result and completed topics. The optional note stays in the user's own words.
 
-When a model provider is configured and passes a connectivity check, users can choose model-assisted action selection at submission. The provider receives the current mode’s answers, optional note and two candidate actions. The app accepts only a choice between those actions. The first configured provider is used in the original priority order of Claude, DeepSeek and Zhipu. A five-second connectivity check uses generic content without user answers; its result is cached for five minutes. Unavailable providers have no feature checkbox or unused model privacy description. Network errors or unusable replies at submission select the local action, and the result explains the fallback. Displaying or translating an existing result never sends the reflection again.
+Model assistance is off by default. If a provider is configured, users can separately request action selection and submit. Only then does the app contact the provider. There is no background connectivity probe. The first configured provider is used in the original priority order of Claude, DeepSeek and Zhipu. Requests accept only a single A/B response, have no automatic retries and use a maximum eight-second SDK timeout. Unavailable services fall back to the local action with a short notice and are not offered again in that session.
+
+Only allowlisted fixed choices and two generic candidate actions may leave the app. Custom feeling words, optional notes, identifiers and prior reflections are excluded, including from the candidate actions. An explicit request therefore chooses an action variant using fixed choices only; the local rendering can still adapt that variant to the user's note. Consent resets after each request. Displaying, translating or exploring an existing result never sends it again.
 
 Explicit task details such as math homework, a presentation, a draft or an exam select concrete actions. Relationship replies and disagreements have separate strategies. Intensity, fatigue and behavioral signals change the burden of the first action. Rules do not infer motives or diagnose conditions; unusual or ambiguous notes may not change the selected action.
 
 ## Privacy and safety
 
-Answers are held in the Streamlit server session. The application does not write reflection data to a database, file, URL or browser storage. Starting a new reflection clears that mode’s previous answers and follow-ups. A browser cookie remembers an explicitly selected language for up to one year. Browser privacy settings can limit this. Hosting infrastructure and optional model providers have their own data handling policies.
+Answers are held in the Streamlit server session. The application does not write reflection data to a database, file, URL or browser storage. Starting a new reflection clears that mode’s previous answers and follow-ups. A browser cookie remembers an explicitly selected language for up to one year. Browser privacy settings can limit this. A full page reload starts a fresh app session. Streamlit usage statistics are disabled in .streamlit/config.toml. Hosting infrastructure and optional model providers have their own data handling policies; the app does not promise anonymity or absolute confidentiality.
 
 The tool offers non-diagnostic reflection. Local Chinese and English safety checks interrupt ordinary reflection for recognized crisis disclosures and display real-world help. This text-based check can miss indirect statements and can flag benign ones. The app cannot monitor anyone or contact emergency services.
 
@@ -55,16 +57,15 @@ The app works with no API key. Existing secrets or environment variables remain 
 python -m unittest discover -s tests -v
 ```
 
-## Verified on 2026-11-30
+## Release verification
 
-The 25 Python tests cover input-specific bilingual results, custom feeling corrections, uncertain sources, optional fields, crisis routing across both free-text inputs, provider consent, readiness and failure handling. The content tests also cover 1,356 combinations of scenarios, languages and action variants.
-
-Real Chrome tests exercise both complete reflection modes at 1280 × 800 and 390 × 844, including language switches at every step, retained notes, custom feeling entry and correction, language preference on a later visit, four distinct follow-ups, isolated mode state, immediate finish, restart and safety interruption. The scrollable document begins below the fixed language strip, with automated bounds checks at each language switch. A local failing proxy verifies the real model SDK failure path and hidden unavailable controls without sending data to an external provider. All browser contexts and temporary test servers are closed afterward; the application contains no preset test answers or demonstration pages.
-
-Browser regression tests use a test-only installation of Playwright.
+Run the Python suite and real Chrome regression suite below. Python tests cover bilingual grounding, optional and custom inputs, crisis routing, separate session state, literal text rendering, model consent and allowlisted payloads. Browser tests cover both modes in English and Chinese at widths 320, 375, 768 and 1440, plus separate private browser contexts, reset/reload, oversized and special-character inputs, keyboard focus and real SDK connection failure. Navigation stays in document flow rather than overlaying content. The release report distinguishes local tests from production checks.
 
 ```sh
+python -m unittest discover -s tests -v
 BROWSER_CHANNEL=chrome node tests/browser.cjs
 ```
 
-Text matching can miss crisis disclosures or misunderstand unusual notes. Ambiguous notes are preserved without speculative interpretation. Provider success is covered with mocked replies. Live production credentials and provider availability require deployment verification.
+Browser tests require a test-only Playwright installation and use only synthetic inputs. They close their browser contexts and temporary servers afterward. Optional screenshots can be saved outside the app with SCREENSHOT_DIR. There are no prefilled test answers or demonstration pages.
+
+Text matching can miss crisis disclosures or misunderstand unusual notes. Ambiguous notes remain uncertain. Model success uses mocked responses in tests; a configured key is not evidence of a working provider. This is a current-session reflection tool with no longitudinal records, clinical validation or research data collection.
