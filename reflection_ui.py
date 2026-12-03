@@ -54,13 +54,17 @@ COPY = {
 def apply_style():
     st.html(Path(__file__).with_name("sakura.css"))
     petals = []
-    for i in range(8):
+    for i in range(56):
+        y = -2 + (i * 9) % 94
+        delay = -1 * ((i * 1.9) % 34)
+        duration = 16 + (i % 8) * 3.8
+        size = 0.58 + (i % 8) * 0.15
+        opacity = 0.25 + (i % 6) * 0.08
+        drift = -18 + (i % 9) * 4
         petals.append(
-            f'<i style="--y:{7 + (i * 19) % 85}vh;--delay:{-i * 5.7}s;'
-            f'--dur:{38 + i % 5 * 3}s;--o:{0.09 + (i % 4) * 0.025:.3f};'
-            f'--d:{-8 + (i % 5) * 3}vh"></i>'
+            f'<span class="wind-petal" style="--y:{y}vh;--delay:{delay}s;--dur:{duration}s;--s:{size};--o:{opacity};--d:{drift}vh"></span>'
         )
-    st.html('<div class="sakura-field" aria-hidden="true">' + "".join(petals) + "</div>")
+    st.html('<div class="sakura-field" aria-hidden="true"><div class="sky-haze"></div>' + "".join(petals) + "</div>")
 
 
 def _remember_language():
