@@ -72,21 +72,71 @@ html, body, .stApp, [data-testid="stMain"] {
   outline: 2px solid var(--rose-deep);
   outline-offset: 2px;
 }
-.sakura-field { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.sakura-field {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.sky-haze {
+  position: absolute;
+  inset: -12vh -10vw;
+  background:
+    radial-gradient(ellipse at 8% 30%, rgba(255,255,255,.62), transparent 24%),
+    radial-gradient(ellipse at 80% 24%, rgba(255,255,255,.58), transparent 28%),
+    radial-gradient(ellipse at 46% 72%, rgba(255,255,255,.34), transparent 32%);
+  animation: sky-drift 18s ease-in-out alternate infinite;
+}
+.wind-petal {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 34px;
+  border-radius: 80% 18% 74% 26% / 72% 28% 70% 30%;
+  background:
+    radial-gradient(circle at 38% 24%, rgba(255,255,255,.72), transparent 34%),
+    linear-gradient(160deg, #f4b6c5 0%, #d87595 62%, #b95876 100%);
+  box-shadow: 0 8px 18px rgba(141, 63, 91, .11);
+  animation: petal-wind var(--dur) cubic-bezier(.34, .01, .18, 1) infinite;
+  animation-delay: var(--delay);
+}
 [data-testid="stElementContainer"]:has(.sakura-field),
 [data-testid="stElementContainer"]:has(iframe[tabindex="-1"]) { height: 0; margin: 0; position: absolute; overflow: hidden; }
-.sakura-field i, .hero-blossom i {
+.hero-blossom i {
   position: absolute;
   width: 12px;
   height: 22px;
   border-radius: 80% 18% 74% 26% / 72% 28% 70% 30%;
   background: linear-gradient(160deg, #f5c9d5, #c77a98);
 }
-.sakura-field i { opacity: 0; animation: petal-wind var(--dur) var(--delay) linear infinite; }
+@keyframes sky-drift {
+  from { transform: translate3d(-2vw, 0, 0); }
+  to { transform: translate3d(2vw, -1vh, 0); }
+}
 @keyframes petal-wind {
-  0% { transform: translate3d(-4vw, var(--y), 0) rotate(-65deg); opacity: 0; }
-  18%, 74% { opacity: var(--o); }
-  100% { transform: translate3d(105vw, calc(var(--y) + var(--d)), 0) rotate(330deg); opacity: 0; }
+  0% {
+    transform: translate3d(-18vw, var(--y), 0) rotate(-80deg) scale(var(--s));
+    opacity: 0;
+    filter: blur(0);
+  }
+  14% { opacity: var(--o); }
+  42% {
+    transform: translate3d(43vw, calc(var(--y) + 8vh), 0) rotate(130deg) scale(var(--s));
+    opacity: var(--o);
+    filter: blur(0);
+  }
+  58% {
+    transform: translate3d(52vw, calc(var(--y) + 7vh), 0) rotate(190deg) scale(var(--s));
+    opacity: var(--o);
+    filter: blur(.4px);
+  }
+  100% {
+    transform: translate3d(116vw, calc(var(--y) + var(--d)), 0) rotate(420deg) scale(.34);
+    opacity: 0;
+    filter: blur(5px);
+  }
 }
 .hero {
   position: relative;
@@ -181,6 +231,6 @@ html, body, .stApp, [data-testid="stMain"] {
   .hero { margin: 0; padding: 1.1rem 2.9rem 1.1rem 1rem; }
   .hero-blossom { top: 25%; right: -.3rem; transform: scale(.63) rotate(18deg); }
   .st-key-gate_light, .st-key-gate_deep { min-height: 0; padding: .6rem 1rem .8rem; }
-  .sakura-field i:nth-child(n+5) { display: none; }
+  .wind-petal { width: 14px; height: 28px; }
 }
-@media (prefers-reduced-motion: reduce) { .sakura-field i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wind-petal, .sky-haze { animation: none; } }
